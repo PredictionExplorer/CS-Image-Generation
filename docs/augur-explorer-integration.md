@@ -505,15 +505,25 @@ the enriched version on their next refresh.
 
 ## 6. The `Allocation` attribute (chain-owned)
 
-Each Cosmic Signature NFT is minted through a specific prize path that the
-indexer already records (prize/raffle tables in `internal/store/cosmicgame/`).
-Map the mint event to one of:
+The indexer records each Cosmic Signature NFT’s allocation path in
+`internal/store/cosmicgame/`. Keep the existing metadata values on the wire
+so collectors and clients can match older tokens.
 
 `Final Gesture` · `Endurance Champion` · `Chrono-Warrior` ·
 `Stellar Selection` · `Anchored Selection` · `Last CST Gesture`
 
-Emit it as a string attribute appended after `Imprinted`. This is provenance
-storytelling the trait file cannot know — it is entirely the Go side's.
+Append the value as a string attribute after `Imprinted`. The Go service
+derives this field from chain events. Clients can use these display labels
+without rewriting the metadata.
+
+| Stored value | Display label | Meaning |
+|---|---|---|
+| `Final Gesture` | Signature Allocation | The NFT went to the Cycle finalizer. The Last Signer has first priority to finalize, but another address can finalize once the exclusive window ends. |
+| `Last CST Gesture` | Last CST Signer | The NFT went to the participant who made the most recent CST Gesture in that Cycle. |
+
+The **Last Signer** is the participant who made the most recent Gesture by
+any method. A later ETH Gesture can change the Last Signer while the Last
+CST Signer stays the same.
 
 ---
 
