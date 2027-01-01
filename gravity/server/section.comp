@@ -1,0 +1,33 @@
+#version 450 core
+// Diagnostic only. Optical stores the coverage of each stellar track in its
+// own channel. Read the true buffer before tone mapping or scene compositing.
+layout(local_size_x=64) in;
+layout(location=0) uniform int first;
+layout(location=1) uniform int ticks;
+layout(location=2) uniform int radius;
+layout(binding=0) uniform sampler2D trails;
+layout(std430,binding=4) readonly buffer Rulers { vec4 axes[]; };
+layout(std430,binding=5) writeonly buffer Measurements { vec4 results[]; };
+
+void main() {
+    int sampleIndex = int(gl_GlobalInvocationID.x);
+    int index = first + sampleIndex;
+    int channel = (sampleIndex / ticks) % 3;
+    vec4 ray = axes[index];
+    if (ray.z == 0. && ray.w == 0.) {
+        results[index] = vec4(0.);
+        return;
+    }
+    float integral = 0., power = 0., peak = 0., moment = 0.;
+    for(int j=-radius;j<=radius;j++) {
+        vec2 uv = ray.xy + float(j)*ray.zw;
+        float brightness = textureLod(trails, uv, 0.)[channel];
+        integral += brightness;
+        power += brightness * brightness;
+        peak = max(peak,brightness);
+        moment += float(j*j)*brightness;
+    }
+    float effective = integral*integral/max(1.e-12,power);
+    float spread = sqrt(moment/max(1.e-12,integral));
+    results[index]=vec4(integral,effective,peak,spread);
+}

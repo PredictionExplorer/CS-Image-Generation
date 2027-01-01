@@ -7,6 +7,8 @@ Seeded three-body simulation and renderer: a single run produces a 16-bit Displa
 
 The Rust crate and binary are named **`three_body_problem`** (see `Cargo.toml`). Your checkout directory may use a different name (for example `CS-Image-Generation`).
 
+[**Gravity**](gravity/README.md) is the third published expression. It uses the same recorded orbit as Light and Ink, with a moving golden mesh, six camera views and a 60 fps film. Its independent CPU workers publish through the existing seed packages after the main generator has finished.
+
 ## What It Does
 
 - Simulates large batches of random three-body systems
