@@ -251,7 +251,12 @@ def install(base, packet, commit):
             dest.parent.mkdir(exist_ok=True, parents=True)
             src.chmod(0o644)
             os.link(src, dest)
-            src.unlink()
+        # A process can stop just after link(2). Include earlier attempts in
+        # cleanup, removing only a second name for an already verified file.
+        for row in packet["assets"]:
+            staged = live_file(stage, row["path"])
+            if staged.is_file() and staged.samefile(live_file(base, row["path"])):
+                staged.unlink()
         certificate = live_file(base, "metadata/gravity.json")
         if not certificate.exists() or read_json(certificate) != packet:
             write_json(certificate, packet)

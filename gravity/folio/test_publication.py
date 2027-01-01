@@ -114,6 +114,40 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(len(result["assets"]), 39)
         self.assertEqual(json.loads((self.meta / "gravity.json").read_text()), self.film)
 
+    def test_repeated_stops_between_link_and_unlink_leave_no_public_file_in_staging(self):
+        # Interrupt after each individual file is installed. The next attempt
+        # must recognize the installed bytes without transferring them again.
+        link = receiver.os.link
+
+        def stop_after_link(source, destination):
+            link(source, destination)
+            raise OSError("power loss")
+
+        for packet, count in ((self.packet, 30), (self.film, 3)):
+            previous = self.manifest.read_bytes()
+            for remaining in reversed(range(count)):
+                with (
+                    patch.object(receiver.os, "link", side_effect=stop_after_link),
+                    self.assertRaisesRegex(OSError, "power loss"),
+                ):
+                    receiver.install(self.base, packet, True)
+                self.assertEqual(self.manifest.read_bytes(), previous)
+                plan = receiver.install(self.base, packet, False)
+                self.assertEqual(len(plan["transfer"]), remaining)
+            self.assertTrue(receiver.install(self.base, packet, True)["changed"])
+            for item in packet["assets"]:
+                self.assertTrue(receiver.bytes_ok(self.base / item["path"], item))
+                self.assertFalse((self.base / receiver.STAGE / item["path"]).exists())
+
+    def test_cleanup_ignores_an_unrelated_file_in_staging(self):
+        receiver.install(self.base, self.packet, True)
+        entry = self.packet["assets"][0]
+        leftover = self.base / receiver.STAGE / entry["path"]
+        leftover.write_bytes(b"other upload")
+        self.assertFalse(receiver.install(self.base, self.packet, True)["changed"])
+        self.assertEqual(leftover.read_bytes(), b"other upload")
+        self.assertTrue(receiver.bytes_ok(self.base / entry["path"], entry))
+
     def test_interrupted_film_commit_keeps_the_published_photos_until_retry(self):
         root = self.base.parent
         receiver.install(self.base, self.packet, True)
