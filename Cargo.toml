@@ -43,10 +43,10 @@ unused_self                  = "allow"
 
 [dependencies]
 bytemuck = "1.25.0"
-chrono   = "0.4.44"
 clap     = { version = "4.6.0", features = ["derive"] }
 hex      = "0.4.3"
 image    = { version = "0.25.10", default-features = false, features = ["png"] }
+jiff = { version = "1.2.0", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 # Pure-Rust transcendental functions for the ember edition's cross-architecture bit-identical
 # output. Pinned exactly: a bump may change results in the last bit, so it must re-bless every
 # ember golden hash (the unit goldens in `src/ember/*.rs` and `tests/ember_determinism.rs`) and
@@ -60,7 +60,7 @@ serde    = { version = "1.0.228", features = ["derive"] }
 # `float_roundtrip`: parse every float exactly (without it a 17-digit decimal may read back one
 # unit in the last place off), so that the ember certificate reads back exactly what it wrote.
 # It changes parsing only, never a written byte.
-serde_json = { version = "1.0.149", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.158", features = ["float_roundtrip"] }
 sha2 = "0.11.0"
 sha3     = "0.11.0"
 smallvec = "1.15.1"
