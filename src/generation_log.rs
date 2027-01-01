@@ -3,7 +3,6 @@
 //! This module provides functionality to log all generation parameters to a file,
 //! allowing for exact reproduction of any generated image or video.
 
-use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Read as _, Write as _};
@@ -165,7 +164,7 @@ pub struct OrbitInfo {
 impl GenerationRecord {
     /// Create a new generation record with the current timestamp
     pub fn new(file_name: impl Into<String>, seed: impl Into<String>) -> Self {
-        let timestamp = Local::now().to_rfc3339();
+        let timestamp = crate::utils::record_timestamp();
 
         Self {
             timestamp,
@@ -364,7 +363,7 @@ impl GenerationLogger {
     /// If the log file is corrupt, save a backup so data isn't silently lost.
     fn backup_corrupt_log(&self, contents: &str) {
         let backup_path =
-            format!("{}.corrupt.{}", self.log_file_path, chrono::Utc::now().timestamp());
+            format!("{}.corrupt.{}", self.log_file_path, jiff::Timestamp::now().as_second());
         if let Ok(mut f) = File::create(&backup_path) {
             let _ = f.write_all(contents.as_bytes());
             warn!("Corrupt log backed up to {}", backup_path);

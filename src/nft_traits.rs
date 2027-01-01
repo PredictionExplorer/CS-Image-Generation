@@ -663,7 +663,7 @@ pub fn build(inputs: &NftTraitsInputs<'_>) -> NftTraitsFile {
         schema_version: SCHEMA_VERSION.to_string(),
         seed: format!("0x{}", inputs.seed_hex.to_lowercase()),
         pipeline_version: env!("CARGO_PKG_VERSION").to_string(),
-        generated_at: chrono::Local::now().to_rfc3339(),
+        generated_at: crate::utils::record_timestamp(),
         attributes,
         description_art,
         simulation: SimulationBlock {

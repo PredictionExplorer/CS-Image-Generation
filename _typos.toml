@@ -14,6 +14,9 @@ extend-exclude = [
 
 # Whole identifiers, matched before typos splits them into words.
 [default.extend-identifiers]
+# GLSL sampling primitive and its level-of-detail parameter.
+textureLod = "textureLod"
+lod = "lod"
 # The plural of PNG. typos splits the identifier at the case change into "PN" + "Gs" and would
 # suggest "ON".
 PNGs = "PNGs"

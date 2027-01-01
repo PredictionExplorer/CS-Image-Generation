@@ -10,6 +10,12 @@ use smallvec::SmallVec;
 use std::fs::File;
 use std::io::{self, BufWriter, Write as _};
 
+/// The local time and numeric offset for the generation log and both JSON documents.
+pub(crate) fn record_timestamp() -> String {
+    let local = jiff::ZonedDateTime::now();
+    local.timestamp().display_with_offset(local.offset()).to_string()
+}
+
 /// Standard epsilon for float comparisons
 pub const FLOAT_EPSILON: f64 = 1e-10;
 
@@ -159,6 +165,16 @@ pub fn write_json_pretty<T: Serialize + ?Sized>(path: &str, value: &T) -> io::Re
 mod tests {
     use super::*;
     use nalgebra::Vector3;
+
+    #[test]
+    fn record_time_has_a_numeric_offset_and_roundtrips() {
+        let value = record_timestamp();
+        let zone = &value[value.len() - 6..];
+        assert!(zone.starts_with(['+', '-']));
+        assert_eq!(&zone[3..4], ":");
+        assert_eq!(value.as_bytes()[10], b'T');
+        assert!(value.parse::<jiff::Timestamp>().is_ok());
+    }
 
     #[test]
     fn test_is_zero_positive() {

@@ -23,7 +23,6 @@ use crate::render::{
     save_image_as_png_16bit, save_image_as_srgb_png_16bit,
 };
 use crate::sim::{self, Body, Sha3RandomByteStream, TrajectoryResult};
-use chrono::Local;
 use image::{ImageBuffer, Rgb};
 use nalgebra::{Matrix3, Vector3};
 use serde::Serialize;
@@ -579,7 +578,7 @@ pub fn write_asset_manifest(
     }
 
     let manifest =
-        AssetManifest { schema_version: 2, generated_at: Local::now().to_rfc3339(), assets };
+        AssetManifest { schema_version: 2, generated_at: crate::utils::record_timestamp(), assets };
     let path = format!("{seed_dir}/metadata/assets.json");
     crate::utils::write_json_pretty(&path, &manifest)?;
     info!("   Saved asset metadata => {path}");

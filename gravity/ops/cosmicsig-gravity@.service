@@ -1,0 +1,32 @@
+[Unit]
+Description=Cosmic Signature · Gravity %i (CPU)
+Documentation=file://%h/.local/share/cosmicsig-gravity/current/README.md
+ConditionPathExists=%h/.local/share/cosmicsig-gravity/current/output/work/gravity
+ConditionPathExists=!%h/.local/share/cosmicsig-gravity/paused
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/cosmicsig-gravity/current
+EnvironmentFile=%h/Dev/CS-Image-Generation/.env
+Environment=PATH=%h/.local/share/cosmicsig-gravity/toolchain/bin:/usr/bin:/bin
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+Environment=LIBGL_ALWAYS_SOFTWARE=true EGL_PLATFORM=surfaceless GALLIUM_DRIVER=llvmpipe
+Environment=__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+Environment=LP_NUM_THREADS=12 CUDA_VISIBLE_DEVICES= HIP_VISIBLE_DEVICES=
+ExecStart=/usr/bin/python3 folio/worker.py %i
+PrivateDevices=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+UMask=0027
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryMax=96G
+TimeoutStartSec=48h
+TimeoutStopSec=90s
+
+[Install]
+WantedBy=cosmicsig-sync.service
