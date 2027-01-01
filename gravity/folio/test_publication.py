@@ -138,9 +138,48 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(first["works"], [{"id": 0, "seed": SEED, "cover": "orbit", "film": False}])
         receiver.install(self.base, self.film, True)
         receiver.refresh_index(root)
-        self.assertTrue(json.loads((root / "gravity-index.json").read_text())["works"][0]["film"])
+        published = json.loads((root / "gravity-index.json").read_text())
+        self.assertTrue(published["works"][0]["film"])
+        self.assertEqual(published["films"], {SEED: {"gravity": 59}})
         (self.base / self.film["assets"][0]["path"]).unlink()
         self.assertEqual(receiver.refresh_index(root), {"indexed": 0})
+
+    def test_only_installed_and_unambiguous_cuts_have_play_controls(self):
+        folder = self.base / "videos/web"
+        folder.mkdir(parents=True)
+        manifest = self.original
+        manifest["assets"] = []
+        for role, (_, path) in receiver.SCREENINGS.items():
+            item = dict(
+                role=role,
+                path=path,
+                kind="video",
+                format="mp4",
+                codec="h264",
+                width=3456,
+                height=2234,
+                duration_seconds=30.25,
+                bytes=3,
+                sha256=hashlib.sha256(b"cut").hexdigest(),
+            )
+            (self.base / path).write_bytes(b"cut")
+            manifest["assets"].append(item)
+        self.manifest.write_text(json.dumps(manifest))
+        receiver.refresh_index(self.base.parent)
+        catalogue = json.loads((self.base.parent / "gravity-index.json").read_text())
+        self.assertEqual(catalogue["works"], [])
+        self.assertEqual(
+            catalogue["films"][SEED], dict(light=30.25, short=30.25, medium=30.25, slow=30.25)
+        )
+        (folder / "main.mp4").write_bytes(b"x")
+        manifest["assets"][1]["duration_seconds"] = float("nan")
+        manifest["assets"][2]["path"] = "unexpected.mp4"
+        manifest["assets"].append(dict(manifest["assets"][3]))
+        self.assertEqual(receiver.available_films(self.base, manifest), {})
+        manifest["assets"].pop()
+        (folder / "ember_slow.mp4").unlink()
+        (folder / "ember_slow.mp4").symlink_to(folder / "ember.mp4")
+        self.assertEqual(receiver.available_films(self.base, manifest), {})
 
     def test_film_ranges(self):
         for seconds in range(48, 64):

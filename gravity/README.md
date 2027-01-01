@@ -27,6 +27,8 @@ The photographs are sampled at 13824 × 8936. The film is sampled at 6912 × 446
 
 Each seed's existing `metadata/assets.json` advertises only verified files. `metadata/gravity.json` holds the Gravity subset with hashes and camera data. The cover uses the stem `gravity`. The other five use `gravity_<view>`. [The receiver](folio/receiver.py) defines all names. A collection lookup at `gravity-index.json` lists available covers, film readiness and seeds with verified Ink paths. Match the token number **and** seed before displaying a cover.
 
+The gallery reads the same index once for the whole wall. Its optional `films` map records running times in seconds by seed. Keys are `light`, `short`, `medium`, `slow` and `gravity`. The middle three are Ink cuts. The publisher checks their installed paths and sizes on each refresh. Gravity enters the map only after its entire delivery passes inventory. Each visitor loads the selected film on demand. A missing entry leaves the photos available.
+
 The publisher stages the media with resumable rsync. Under the existing package lock it verifies the live trait hash and every incoming byte count and SHA-256 digest before installing any media. A name already in use must have the same digest. The shared manifest is replaced atomically, last. Original entries survive. A missing, malformed or changed identity requires investigation. Do not delete a published picture to clear a conflict.
 
 ## Host setup
