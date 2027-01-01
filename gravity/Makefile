@@ -13,12 +13,14 @@ A := $(W)/atelier
 S := $(W)/server
 HEADERS := $(wildcard *.h atelier/*.h gold/*.h mesh/*.h folio/*.h server/*.h) server/simd/simd.h
 SHADERS := $(wildcard *.metal folio/*.metal mesh/*.metal atelier/*.metal gold/*.metal)
-.PHONY: all check check-recordings
+.PHONY: all check check-recordings check-projection
 all: $(W)/gravity $(S)/glsl.stamp $(A)/particles $(A)/Gravity.icc $(F)/photographer $(F)/light-meter $(F)/transit-geometry $(F)/long-measure
 check: all $(S)/probe $(F)/camera-tests
 	$(S)/probe
 	$(F)/camera-tests
 	python3 -m unittest discover -s folio
+check-projection: all
+	PYTHONPATH=folio python3 server/check-projection.py
 check-recordings: check $(F)/stroke-tests $(F)/transit-tests
 	$(F)/stroke-tests
 	$(F)/transit-tests

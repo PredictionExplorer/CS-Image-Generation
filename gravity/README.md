@@ -69,4 +69,6 @@ systemd-run --user --quiet --wait --pipe --collect --same-dir \
   /usr/bin/python3 -B folio/worker.py films --inspect
 ```
 
+To reproduce the mesh regression on a release with recording #47 and its verified survey, run `make check-projection` in the same private device namespace. The test exposes the full shutter of frame 228, checks the output length and measures the surface at the fold. The mesh discards only fragments with invalid projected depth or reciprocal w. A non-finite colour still stops the exposure.
+
 Create `$HOME/.local/share/cosmicsig-gravity/paused` to pause new Gravity work. Allow active jobs to finish. Remove that marker to resume on the next sync. To disconnect the workers, disable both instances with `systemctl --user disable cosmicsig-gravity@{prints,films}.service`. Existing published files remain available. Do not run a second worker or replace the active release during a render. The queue state lives in `output/work/folio/queue`, completed media in `output/observatory/GravityV1` and original manifests in `output/work/folio/deliveries`. Monitor available space on both hosts. The worker defers new work below 20 GiB free on the render host.
