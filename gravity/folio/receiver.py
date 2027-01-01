@@ -60,21 +60,51 @@ def bytes_ok(path, entry, *, verify=True):
     )
 
 
+def validate_camera(views):
+    if [v["name"] for v in views] != list(VIEWS):
+        raise ValueError("Missing angles")
+    steps = set()
+    for view in views:
+        step = view["step"]
+        if type(step) is not int or not 0 <= step < 1000000 or step in steps:
+            raise ValueError("Repeated or unrecorded sample")
+        steps.add(step)
+        for name, low, high in (("yaw", -360, 360), ("roll", -360, 360), ("elevation", 0, 90)):
+            angle = view.get(name)
+            if type(angle) not in (int, float) or not low <= angle <= high:
+                raise ValueError("Invalid camera angle")
+        count = {"syzygy": 2, "eclipse": 1}.get(view["name"], 0)
+        coverage = view.get("coverage", [])
+        if (
+            not isinstance(coverage, list)
+            or len(coverage) != count
+            or not all(type(x) in (int, float) and 0 < x < 1 for x in coverage)
+        ):
+            raise ValueError("Bad eclipse measurements")
+
+
 def validate(packet):
     meta = packet["gravity"]
     if not SEED.fullmatch(meta["seed"]) or meta["algorithm"] != EDITION or meta["version"] != 1:
         raise ValueError("Unrecognized edition")
+    if meta.get("renderer") != "cpu" or not all(
+        re.fullmatch("[a-f0-9]{64}", meta.get(field, ""))
+        for field in ("traits_sha256", "recording_sha256")
+    ):
+        raise ValueError("Unverified renderer or recording")
     if type(meta["token_id"]) is not int or not 0 <= meta["token_id"] < 100000000:
         raise ValueError("Unknown identity")
-    if [v["name"] for v in meta["views"]] != list(VIEWS):
-        raise ValueError("Missing angles")
-    if not all(0 <= v["step"] < 1000000 for v in meta["views"]):
-        raise ValueError("Unrecorded sample")
+    validate_camera(meta["views"])
     film = meta.get("film")
-    if film is not None and (
-        film["fps"] != 60
+    if "film" in meta and (
+        not isinstance(film, dict)
+        or film.get("fps") != 60
+        or type(film.get("frames")) is not int
         or not 2880 <= film["frames"] <= 3780
+        or film["frames"] % 60
+        or type(film.get("apex_frame")) is not int
         or not 0 <= film["apex_frame"] < film["frames"]
+        or type(film.get("same_view")) is not bool
     ):
         raise ValueError("Bad film clock")
     expected = paths(meta["cover"], film is not None)
@@ -95,8 +125,15 @@ def validate(packet):
             or not re.fullmatch("[a-f0-9]{64}", entry["sha256"])
         ):
             raise ValueError("Invalid asset description")
-        if kind == "video" and entry["duration_seconds"] * 60 != film["frames"]:
-            raise ValueError("Film length mismatch")
+        if kind == "video":
+            codec, pixels = ("hevc", "yuv420p10le") if role == "gravity_hq" else ("h264", "yuv420p")
+            if (
+                entry.get("duration_seconds") != film["frames"] // 60
+                or entry.get("fps") != film["fps"]
+                or entry.get("codec") != codec
+                or entry.get("pixel_format") != pixels
+            ):
+                raise ValueError("Film description mismatch")
 
 
 def location(root, seed):
@@ -225,6 +262,22 @@ def install(base, packet, commit):
         return {"published": len(packet["assets"]), "changed": original != merged}
 
 
+def certifies_manifest(packet, certificate):
+    """The manifest is the commit point, even if a film upload stopped one write earlier."""
+    if certificate == packet:
+        return True
+    if "film" in packet["gravity"] or "film" not in certificate["gravity"]:
+        return False
+    # A certificate can lead assets.json only by adding the complete set of film
+    # descriptors to these precise photographs. Never expose new video paths from
+    # the certificate or accept a change of recording, camera or image digest.
+    validate(certificate)
+    return (
+        certificate["gravity"] == {**packet["gravity"], "film": certificate["gravity"]["film"]}
+        and [row for row in certificate["assets"] if row["role"] not in FILMS] == packet["assets"]
+    )
+
+
 def inventory(base, seed):
     path = base / seed
     if not path.exists():
@@ -248,7 +301,7 @@ def inventory(base, seed):
     certificate = live_file(folder, "metadata/gravity.json")
     if (
         not certificate.exists()
-        or read_json(certificate) != packet
+        or not certifies_manifest(packet, read_json(certificate))
         or not all(bytes_ok(live_file(folder, a["path"]), a, verify=False) for a in assets)
     ):
         return result

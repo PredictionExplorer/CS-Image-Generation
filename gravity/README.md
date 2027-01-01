@@ -29,7 +29,13 @@ Each seed's existing `metadata/assets.json` advertises only verified files. `met
 
 The gallery reads the same index once for the whole wall. Its optional `films` map records running times in seconds by seed. Keys are `light`, `short`, `medium`, `slow` and `gravity`. The middle three are Ink cuts. The publisher checks their installed paths and sizes on each refresh. Gravity enters the map only after its entire delivery passes inventory. Each visitor loads the selected film on demand. A missing entry leaves the photos available.
 
-The publisher stages the media with resumable rsync. Under the existing package lock it verifies the live trait hash and every incoming byte count and SHA-256 digest before installing any media. A name already in use must have the same digest. The shared manifest is replaced atomically, last. Original entries survive. A missing, malformed or changed identity requires investigation. Do not delete a published picture to clear a conflict.
+The publisher stages the media with resumable rsync. Under the existing package lock it verifies the live trait hash and every incoming byte count and SHA-256 digest before installing any media. A name already in use must have the same digest. The shared manifest is replaced atomically, last. If publishing stops after writing a film certificate, the catalogue continues to list the six previously committed pictures only when every photo and recording field still matches. The next run rechecks the installed bytes and finishes the manifest update. Original entries survive. A missing, malformed or changed identity requires investigation. Do not delete a published picture to clear a conflict.
+
+## Reliability checks
+
+Run `python3 -B -m unittest discover -s folio` from this directory with Python 3.11 or newer. These offline tests use temporary files and simulated transport, renderer and codec boundaries. They interrupt section encoding and publication, check cache reuse, refuse incomplete or misidentified media and follow a new recording through both queues. The parent repository's Python suite also exercises a late Ink upload over an existing Light and Gravity package.
+
+The production checks use the real codecs. Each resumed section needs its CPU log, matching recipe and digest. Before publishing a film, verify that the master, browser and mobile versions have independent frame reviews for that recording. The index lists a film only after the installed files and the shared manifest agree.
 
 ## Host setup
 
