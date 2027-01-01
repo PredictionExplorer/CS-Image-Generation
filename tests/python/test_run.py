@@ -1236,6 +1236,45 @@ class ProcessSeedTests(SyncTestCase):
         self.assertEqual(self.calls("scp"), [])
         self.assertEqual(self.remote_snapshot(), {})
 
+    def test_late_ember_upload_keeps_both_light_and_gravity_for_a_new_seed(self) -> None:
+        self.assertEqual(run.find_missing_seeds([SEED_A], set()), ([SEED_A], []))
+        with (
+            mock.patch.dict(os.environ, FAKE_GEN_MODE="core_only"),
+            self.assertLogs(run.log, level="WARNING"),
+        ):
+            self.assertIs(self.process(SEED_A), run.Outcome.CORE_ONLY)
+
+        # Gravity can finish before the next automatic ember backfill. It shares
+        # the package and the manifest, including a field the core sync does not own.
+        package = self.remote / f"0x{SEED_A}"
+        manifest = package / run.ASSET_MANIFEST
+        live = json.loads(manifest.read_bytes())
+        live["gravity"] = {"seed": f"0x{SEED_A}", "token_id": 0, "renderer": "cpu"}
+        for path, role in [
+            ("images/web/gravity_full.webp", "gravity_web_full"),
+            ("videos/web/gravity.mp4", "gravity_web"),
+        ]:
+            (package / path).write_text(role, encoding="utf-8")
+            live["assets"].append(manifest_entry(path, role, "gravity"))
+        manifest.write_text(json.dumps(live), encoding="utf-8")
+        (package / "metadata/gravity.json").write_text(
+            json.dumps(live["gravity"]), encoding="utf-8"
+        )
+        before = self.package_files(SEED_A)
+        self.assertEqual(
+            run.find_missing_seeds([SEED_A], set(self.remote_snapshot())), ([], [SEED_A])
+        )
+
+        self.assertIs(self.process(SEED_A, backfill=run.BackfillMode.EMBER), run.Outcome.COMPLETE)
+        after = self.package_files(SEED_A)
+        for name, content in before.items():
+            if name != run.ASSET_MANIFEST:
+                self.assertEqual(after[name], content, name)
+        combined = json.loads(after[run.ASSET_MANIFEST])
+        self.assertEqual(combined["gravity"], live["gravity"])
+        self.assertEqual(combined["assets"][: len(live["assets"])], live["assets"])
+        self.assertEqual(run.find_missing_seeds([SEED_A], set(self.remote_snapshot())), ([], []))
+
     def test_ember_backfill_uploads_only_the_ember_edition_and_a_merged_manifest(self) -> None:
         stale_entry = manifest_entry("videos/web/ember.mp4", "ember_web", "stale")
         package = self.remote_package(SEED_A, extra_entries=[stale_entry])

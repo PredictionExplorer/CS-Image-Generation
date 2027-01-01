@@ -10,6 +10,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -27,6 +28,7 @@ from transit import optics
 
 EDITION = "GravityV1"
 MATERIAL = "Aurelia"
+RENDERER = "Mesa llvmpipe CPU"
 WIDTH, HEIGHT, RATE, SCALE, SAMPLES = 3456, 2234, 60, 2, 32
 SIZE = f"{WIDTH}x{HEIGHT}"
 SEGMENT = RATE * 2
@@ -109,9 +111,8 @@ def inspect(file, count, master=True, small=False):
         color_space="bt709",
         color_primaries="bt709",
     )
-    if (
-        any(s.get(k) != v for k, v in expected.items())
-        or abs(float(s["duration"]) - count / RATE) > 1.0e-5
+    if any(s.get(k) != v for k, v in expected.items()) or not math.isclose(
+        float(s["duration"]), count / RATE, rel_tol=0, abs_tol=1e-5
     ):
         raise ValueError(f"Stream mismatch {file}")
     return {**expected, "bytes": file.stat().st_size, "sha256": sha(file)}
@@ -160,7 +161,7 @@ def prepare(n, folder):
         geometry=geometry,
         contacts=checks,
         material=MATERIAL,
-        renderer="Mesa llvmpipe CPU",
+        renderer=RENDERER,
         width=WIDTH,
         height=HEIGHT,
         samples=SAMPLES,
@@ -172,23 +173,31 @@ def prepare(n, folder):
     return data, cmd, env
 
 
+def cpu_exposure(exposure):
+    return exposure.is_file() and "Headless llvmpipe (" in exposure.read_text()
+
+
 def segment(folder, index, cmd, env, signature):
     first, end = index
     stem = folder / f"{first:06}"
     stamp = stem.with_suffix(".json")
     output = stem.with_suffix(".mp4")
+    exposure = stem.with_suffix(".log")
     need = dict(first=first, end=end, recipe=signature)
     if stamp.exists():
         packet = jsonfile(stamp)
         if any(packet[k] != v for k, v in need.items()):
             raise ValueError("Segment belongs to a different negative")
-        if output.exists() and packet["stream"]["sha256"] == sha(output):
+        if (
+            cpu_exposure(exposure)
+            and output.is_file()
+            and packet["stream"]["sha256"] == sha(output)
+        ):
             return output
     if shutil.disk_usage(folder).free < 8 * 1024**3:
         raise OSError("Insufficient capacity to expose a new segment")
     start = time.monotonic()
     partial = stem.with_suffix(".part.mp4")
-    exposure = stem.with_suffix(".log")
     log("Starting", cmd[1], first, end)
     pipe(
         [*cmd, "film"],
@@ -196,7 +205,7 @@ def segment(folder, index, cmd, env, signature):
         {**env, "GRAVITY_FIRST": str(first), "GRAVITY_END": str(end)},
         exposure,
     )
-    if "Headless llvmpipe (" not in exposure.read_text():
+    if not cpu_exposure(exposure):
         raise RuntimeError("Missing CPU attestation")
     stream = inspect(partial, end - first)
     subprocess.run([*FFMPEG, "-i", partial, "-f", "null", "-"], check=True)
@@ -305,6 +314,7 @@ def verify(folder, n):
     data = jsonfile(folder / "film.json")
     if (
         data["id"] != n
+        or data.get("renderer") != RENDERER
         or data["material"] != MATERIAL
         or set(data["streams"]) != {"master", "web", "mobile"}
     ):
@@ -316,6 +326,7 @@ def verify(folder, n):
         check = inspect(folder / (name + ".mp4"), frames, name == "master", name == "mobile")
         if (
             check != desc
+            or stats.get("id") != n
             or desc["sha256"] != stats["sha256"]
             or stats["frames"] != frames
             or stats["duplicates"]

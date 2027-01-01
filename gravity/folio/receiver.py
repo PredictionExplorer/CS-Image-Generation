@@ -60,21 +60,51 @@ def bytes_ok(path, entry, *, verify=True):
     )
 
 
+def validate_camera(views):
+    if [v["name"] for v in views] != list(VIEWS):
+        raise ValueError("Missing angles")
+    steps = set()
+    for view in views:
+        step = view["step"]
+        if type(step) is not int or not 0 <= step < 1000000 or step in steps:
+            raise ValueError("Repeated or unrecorded sample")
+        steps.add(step)
+        for name, low, high in (("yaw", -360, 360), ("roll", -360, 360), ("elevation", 0, 90)):
+            angle = view.get(name)
+            if type(angle) not in (int, float) or not low <= angle <= high:
+                raise ValueError("Invalid camera angle")
+        count = {"syzygy": 2, "eclipse": 1}.get(view["name"], 0)
+        coverage = view.get("coverage", [])
+        if (
+            not isinstance(coverage, list)
+            or len(coverage) != count
+            or not all(type(x) in (int, float) and 0 < x < 1 for x in coverage)
+        ):
+            raise ValueError("Bad eclipse measurements")
+
+
 def validate(packet):
     meta = packet["gravity"]
     if not SEED.fullmatch(meta["seed"]) or meta["algorithm"] != EDITION or meta["version"] != 1:
         raise ValueError("Unrecognized edition")
+    if meta.get("renderer") != "cpu" or not all(
+        re.fullmatch("[a-f0-9]{64}", meta.get(field, ""))
+        for field in ("traits_sha256", "recording_sha256")
+    ):
+        raise ValueError("Unverified renderer or recording")
     if type(meta["token_id"]) is not int or not 0 <= meta["token_id"] < 100000000:
         raise ValueError("Unknown identity")
-    if [v["name"] for v in meta["views"]] != list(VIEWS):
-        raise ValueError("Missing angles")
-    if not all(0 <= v["step"] < 1000000 for v in meta["views"]):
-        raise ValueError("Unrecorded sample")
+    validate_camera(meta["views"])
     film = meta.get("film")
-    if film is not None and (
-        film["fps"] != 60
+    if "film" in meta and (
+        not isinstance(film, dict)
+        or film.get("fps") != 60
+        or type(film.get("frames")) is not int
         or not 2880 <= film["frames"] <= 3780
+        or film["frames"] % 60
+        or type(film.get("apex_frame")) is not int
         or not 0 <= film["apex_frame"] < film["frames"]
+        or type(film.get("same_view")) is not bool
     ):
         raise ValueError("Bad film clock")
     expected = paths(meta["cover"], film is not None)
@@ -95,8 +125,15 @@ def validate(packet):
             or not re.fullmatch("[a-f0-9]{64}", entry["sha256"])
         ):
             raise ValueError("Invalid asset description")
-        if kind == "video" and entry["duration_seconds"] * 60 != film["frames"]:
-            raise ValueError("Film length mismatch")
+        if kind == "video":
+            codec, pixels = ("hevc", "yuv420p10le") if role == "gravity_hq" else ("h264", "yuv420p")
+            if (
+                entry.get("duration_seconds") != film["frames"] // 60
+                or entry.get("fps") != film["fps"]
+                or entry.get("codec") != codec
+                or entry.get("pixel_format") != pixels
+            ):
+                raise ValueError("Film description mismatch")
 
 
 def location(root, seed):
@@ -214,7 +251,12 @@ def install(base, packet, commit):
             dest.parent.mkdir(exist_ok=True, parents=True)
             src.chmod(0o644)
             os.link(src, dest)
-            src.unlink()
+        # A process can stop just after link(2). Include earlier attempts in
+        # cleanup, removing only a second name for an already verified file.
+        for row in packet["assets"]:
+            staged = live_file(stage, row["path"])
+            if staged.is_file() and staged.samefile(live_file(base, row["path"])):
+                staged.unlink()
         certificate = live_file(base, "metadata/gravity.json")
         if not certificate.exists() or read_json(certificate) != packet:
             write_json(certificate, packet)
@@ -223,6 +265,22 @@ def install(base, packet, commit):
         if read_json(base / "metadata/assets.json") != merged:
             raise ValueError("Manifest verification failed")
         return {"published": len(packet["assets"]), "changed": original != merged}
+
+
+def certifies_manifest(packet, certificate):
+    """The manifest is the commit point, even if a film upload stopped one write earlier."""
+    if certificate == packet:
+        return True
+    if "film" in packet["gravity"] or "film" not in certificate["gravity"]:
+        return False
+    # A certificate can lead assets.json only by adding the complete set of film
+    # descriptors to these precise photographs. Never expose new video paths from
+    # the certificate or accept a change of recording, camera or image digest.
+    validate(certificate)
+    return (
+        certificate["gravity"] == {**packet["gravity"], "film": certificate["gravity"]["film"]}
+        and [row for row in certificate["assets"] if row["role"] not in FILMS] == packet["assets"]
+    )
 
 
 def inventory(base, seed):
@@ -248,7 +306,7 @@ def inventory(base, seed):
     certificate = live_file(folder, "metadata/gravity.json")
     if (
         not certificate.exists()
-        or read_json(certificate) != packet
+        or not certifies_manifest(packet, read_json(certificate))
         or not all(bytes_ok(live_file(folder, a["path"]), a, verify=False) for a in assets)
     ):
         return result
@@ -257,7 +315,48 @@ def inventory(base, seed):
         "state": "complete" if info.get("film") else "stills",
         "id": info["token_id"],
         "cover": info["cover"],
+        **({"seconds": info["film"]["frames"] / 60} if info.get("film") else {}),
     }
+
+
+# Only these browser streams may advertise a play control. Transfer durations
+# alone. Each reader constructs URLs from its own trusted media origin.
+SCREENINGS = {
+    "main_web": ("light", "videos/web/main.mp4"),
+    "ember_web": ("short", "videos/web/ember.mp4"),
+    "ember_medium_web": ("medium", "videos/web/ember_medium.mp4"),
+    "ember_slow_web": ("slow", "videos/web/ember_slow.mp4"),
+}
+
+
+def available_films(base, manifest):
+    """Summarize installed files without reading movie payloads on every index pass."""
+    result = {}
+    for role, (key, path) in SCREENINGS.items():
+        matches = [item for item in manifest["assets"] if item["role"] == role]
+        if len(matches) != 1:
+            continue
+        item = matches[0]
+        seconds = item.get("duration_seconds")
+        if not (
+            item.get("path") == path
+            and item.get("kind") == "video"
+            and item.get("format") == "mp4"
+            and item.get("codec") == "h264"
+            and (item.get("width"), item.get("height")) == (3456, 2234)
+            and type(seconds) in (float, int)
+            and 0 < seconds <= 86_400
+            and type(item.get("bytes")) is int
+            and item["bytes"] > 0
+            and re.fullmatch(r"[0-9a-f]{64}", str(item.get("sha256", "")))
+        ):
+            continue
+        try:
+            if bytes_ok(live_file(base, path), item, verify=False):
+                result[key] = seconds
+        except (OSError, ValueError):
+            continue
+    return result
 
 
 def refresh_index(root):
@@ -268,6 +367,7 @@ def refresh_index(root):
         fcntl.flock(fp, fcntl.LOCK_EX)
         works = []
         ink = []
+        films = {}
         for path in root.glob("0x*/metadata/assets.json"):
             seed = path.parent.parent.name
             if not SEED.fullmatch(seed):
@@ -275,6 +375,9 @@ def refresh_index(root):
             try:
                 base = location(root, seed)
                 manifest = read_json(live_file(base, "metadata/assets.json"))
+                available = available_films(base, manifest)
+                if available:
+                    films[seed] = available
                 ink_files = {a["role"]: a["path"] for a in manifest["assets"]}
                 if all(
                     ink_files.get(role) == name and live_file(base, name).stat().st_size > 0
@@ -291,6 +394,8 @@ def refresh_index(root):
                 continue
             if state["state"] not in ("stills", "complete"):
                 continue
+            if state["state"] == "complete":
+                films.setdefault(seed, {})["gravity"] = state["seconds"]
             works.append(
                 {
                     "id": state["id"],
@@ -302,7 +407,13 @@ def refresh_index(root):
         works.sort(key=lambda w: w["id"])
         if len({w["id"] for w in works}) != len(works):
             raise ValueError("Conflicting exhibition numbers")
-        doc = {"version": 1, "algorithm": EDITION, "works": works, "ink": sorted(ink)}
+        doc = {
+            "version": 1,
+            "algorithm": EDITION,
+            "works": works,
+            "ink": sorted(ink),
+            "films": dict(sorted(films.items())),
+        }
         if index.exists():
             old = read_json(index)
             if old.get("algorithm") != EDITION:

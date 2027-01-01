@@ -219,7 +219,9 @@ jobs:
   test:
     name: Tests (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # LLVM instrumentation can take more than an hour on a shared CPU. Keep
+    # every video and determinism test, including the final integration suites.
+    timeout-minutes: ${{ matrix.coverage && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:

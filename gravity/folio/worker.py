@@ -168,11 +168,16 @@ def queue(kind, ids, rows, attempts, now):
     return sorted(eligible, key=lambda n: (failures(n).get("count", 0), n))
 
 
-def process(args):
+def check_host():
+    """Refuse work before contacting the catalogue on an unsafe or unverified host."""
     if any(Path(p).exists() for p in ("/dev/dri", "/dev/nvidia0", "/dev/nvidiactl", "/dev/kfd")):
         raise RuntimeError("The worker requires a private device namespace")
     run("sha256sum", "--check", "replay.sha256")
     run("output/work/server/probe")
+
+
+def process(args):
+    check_host()
     client = publisher.Publisher()
     ids = catalogue()
     rows = inventory(client, ids)
