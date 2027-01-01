@@ -194,11 +194,20 @@ def graphics(name):
         stage += f"layout(binding={unit}) uniform sampler2D {var};\n"
     stage += functions_for(body) + convert_function(name)
     if fragment:
+        # At a projected fold, a subpixel triangle can collapse in llvmpipe's
+        # rasterizer. Its window depth, reciprocal w and every interpolant are
+        # then undefined. It has no coverage. Keep the valid surface underneath.
+        guard = ""
+        if name == "goldMesh":
+            guard = (
+                "if (any(isnan(gl_FragCoord.zw)) || any(isinf(gl_FragCoord.zw))"
+                " || gl_FragCoord.w <= 0.) discard;\n    "
+            )
         return (
             stage
             + f"""
 layout(location=0) out vec4 pixel;
-void main() {{ pixel = {name}({structure}({args}),cameraSample); }}
+void main() {{ {guard}pixel = {name}({structure}({args}),cameraSample); }}
 """
         )
     ids = "gl_VertexID," + ("gl_InstanceID," if "[[instance_id]]" in params else "")
